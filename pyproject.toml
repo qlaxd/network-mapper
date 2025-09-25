@@ -1,20 +1,19 @@
-[project]
+[tool.poetry]
 name = "network-mapper"
 version = "0.1.0"
 description = ""
-authors = [
-    {name = "Gemini"}
-]
-license = {text = "MIT"}
-readme = "README.md"
-requires-python = ">=3.13"
-dependencies = [
-    "python3-nmap (>=1.9.1,<2.0.0)",
-    "netifaces (>=0.11.0,<0.12.0)",
-    "typer[all] (>=0.19.2,<0.20.0)"
-]
+authors = ["cyberKillChain"]
+license = "MIT"
 
+[tool.poetry.dependencies]
+python = ">=3.9"
+python3-nmap = "^1.9.1"
+netifaces = "^0.11.0"
+typer = {extras = ["all"], version = "^0.19.2"}
+
+[tool.poetry.scripts]
+start = "network_mapper.app:app"
 
 [build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
+requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"
