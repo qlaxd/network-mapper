@@ -5,3 +5,4 @@ env/
 *.pyo
 *.pyd
 *.swp
+network_topology.md
