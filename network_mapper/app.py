@@ -1,5 +1,9 @@
 import typer
+import logging
 from typing_extensions import Annotated
+
+from .services.orchestrator import OrchestratorService
+from .utils.helpers import setup_logging
 
 # Create the Typer application
 app = typer.Typer(
@@ -30,18 +34,34 @@ def run(
             help="The scan profile to use ('fast' or 'full').",
         ),
     ] = "full",
+    verbose: Annotated[
+        bool,
+        typer.Option(
+            "--verbose",
+            "-v",
+            help="Enable verbose (DEBUG) logging.",
+        ),
+    ] = False,
 ):
     """
     This command initiates the full network discovery and mapping process.
     """
-    typer.secho("Starting Network Mapper...", fg=typer.colors.BLUE)
-    typer.echo(f"- Output file: {output_file}")
-    typer.echo(f"- Scan profile: {profile}")
+    log_level = logging.DEBUG if verbose else logging.INFO
+    setup_logging(log_level)
 
-    # TODO: Initialize and call the OrchestratorService here
-    typer.secho("\n[Placeholder] Network discovery would run here.", fg=typer.colors.YELLOW)
+    logging.info("--- Network Mapper Initializing ---")
 
-    typer.secho("\nProcess finished successfully.", fg=typer.colors.GREEN)
+    try:
+        # Instantiate and run the orchestrator
+        orchestrator = OrchestratorService()
+        orchestrator.run(output_file=output_file, profile=profile)
+
+        logging.info("--- Run Complete ---")
+
+    except EnvironmentError as e:
+        logging.error(f"A required dependency is missing: {e}")
+    except Exception as e:
+        logging.exception(f"An unexpected error occurred: {e}")
 
 
 if __name__ == "__main__":
