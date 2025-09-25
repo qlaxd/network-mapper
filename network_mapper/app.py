@@ -1,5 +1,6 @@
 import typer
 import logging
+from typing import Optional
 from typing_extensions import Annotated
 
 from .services.orchestrator import OrchestratorService
@@ -33,7 +34,15 @@ def run(
             "-p",
             help="The scan profile to use ('fast' or 'full').",
         ),
-    ] = "full",
+    ] = "fast",
+    targets: Annotated[
+        Optional[str],
+        typer.Option(
+            "--targets",
+            "-t",
+            help="Comma-separated list of additional subnets to scan (e.g., '10.10.0.0/24,192.168.1.0/24').",
+        ),
+    ] = None,
     verbose: Annotated[
         bool,
         typer.Option(
@@ -54,7 +63,7 @@ def run(
     try:
         # Instantiate and run the orchestrator
         orchestrator = OrchestratorService()
-        orchestrator.run(output_file=output_file, profile=profile)
+        orchestrator.run(output_file=output_file, profile=profile, targets=targets)
 
         logging.info("--- Run Complete ---")
 

@@ -4,7 +4,10 @@ A Python-based CLI tool to automatically discover network devices across an intr
 
 ## Features
 
--   **Zero-Configuration Auto-Discovery:** Automatically discovers local and remote subnets using interface information and `traceroute`.
+-   **Advanced Auto-Discovery:** Automatically discovers subnets using a robust, two-pronged approach:
+    1.  **Local Interfaces:** Parses local network interface configurations.
+    2.  **Routing Table:** Parses the system's routing table (`ip route`) for all known routes.
+-   **Manual Override:** An optional `--targets` flag allows you to specify additional subnets to scan, ensuring complete coverage in complex or non-standard network topologies.
 -   **Adaptive Scan Profiles:** Uses a fast TCP Connect Scan (`-sT`) by default, and a more efficient SYN Scan (`-sS`) if run with root privileges.
 -   **Multiple Scan Depths:** Supports a `fast` profile for quick overviews (top 100 ports) and a `full` profile for deep service version analysis (`-sV`).
 -   **Visual Output:** Generates a `Mermaid.js` diagram, perfect for embedding in Markdown files, wikis, or viewing in compatible editors.
@@ -15,7 +18,7 @@ A Python-based CLI tool to automatically discover network devices across an intr
 Before running this tool, you must have the following system dependencies installed and available in your system's PATH:
 
 -   `nmap`: The core network scanning engine.
--   `traceroute` (on Linux/macOS) or `tracert` (on Windows).
+-   `iproute2` (for the `ip` command on Linux) or `route` (on Windows).
 
 ## Installation
 
@@ -35,31 +38,33 @@ Before running this tool, you must have the following system dependencies instal
 
 All commands should be run via `poetry run`.
 
-**Default (fast) scan:**
+**Default auto-discovery scan:**
 
-This runs a fast scan on the top 100 ports and saves the output to `network_topology.md`.
+This runs a fast scan on all automatically discovered subnets.
 
 ```bash
 poetry run start
 ```
 
+**Manual & Auto-discovery Combined:**
+
+For complex networks where auto-discovery might not find all subnets, specify them manually. The tool will scan both the auto-discovered and the manually specified targets.
+
+```bash
+poetry run start --targets "10.100.10.0/24,10.100.16.0/24"
+```
+
 **Full (deep) scan:**
 
-This runs a thorough service version detection scan, which is significantly slower.
+This runs a thorough service version detection scan on all targets, which is significantly slower.
 
 ```bash
 poetry run start --profile full
 ```
 
-**Custom output file:**
-
-```bash
-poetry run start -o my_network.md
-```
-
 **Verbose logging:**
 
-For detailed, DEBUG-level logs, use the `-v` or `--verbose` flag. This is useful for debugging.
+For detailed, DEBUG-level logs, use the `-v` or `--verbose` flag.
 
 ```bash
 poetry run start -v
@@ -70,5 +75,5 @@ poetry run start -v
 For the most efficient `fast` scan, run the command with `sudo`. The application will automatically detect the elevated privileges and use a faster `-sS` (SYN) scan instead of the default `-sT` (Connect) scan.
 
 ```bash
-sudo poetry run start
+sudo poetry run start -v --targets "10.100.10.0/24,10.100.16.0/24"
 ```
