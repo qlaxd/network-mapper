@@ -3,62 +3,93 @@ import nmap3
 import netifaces
 import logging
 import os
-from typing import List, Dict, Any
+import re
+import subprocess
+import platform
+from typing import List, Dict, Any, Set
 
 from ..models.host import Host
 from ..models.network import Network, Subnet
 from ..models.service import Service
+from ..utils.helpers import is_private_ip
 
 
 class DiscoveryService:
     """A service responsible for all network discovery operations."""
 
-    # -T4 for faster execution, -Pn to treat all hosts as online
     _NMAP_SCAN_TYPE_FULL = "-sV"
     _NMAP_ARGS_FULL = "-T4 -Pn"
     _NMAP_SCAN_TYPE_FAST_ROOT = "-sS"
     _NMAP_SCAN_TYPE_FAST_USER = "-sT"
     _NMAP_ARGS_FAST = "-T4 -Pn --top-ports 100"
+    _IP_REGEX = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
 
     def __init__(self):
         """Initializes the DiscoveryService and checks for dependencies."""
         if not shutil.which("nmap"):
             raise EnvironmentError("nmap is not installed or not in the system's PATH.")
+        
+        self._traceroute_cmd = "tracert" if platform.system() == "Windows" else "traceroute"
+        if not shutil.which(self._traceroute_cmd):
+            raise EnvironmentError(f"{self._traceroute_cmd} is not installed or not in the system's PATH.")
+
         self._nmap_tech = nmap3.NmapScanTechniques()
 
     def discover_network_topology(self, profile: str) -> Network:
         """
         Orchestrates the entire network discovery process.
-
-        Args:
-            profile: The scan profile ('fast' or 'full').
-
-        Returns:
-            A Network object representing the discovered topology.
         """
         network = Network()
+        
+        # 1. Discover local and remote subnets
         local_subnets = self._get_local_subnets()
+        remote_subnets = self._find_remote_subnets()
+        
+        all_subnets = local_subnets.union(remote_subnets)
+        logging.info(f"Combined list of subnets to scan: {list(all_subnets)}")
 
-        for subnet_cidr in local_subnets:
+        # 2. Scan all discovered subnets
+        for subnet_cidr in all_subnets:
             subnet_obj = self._scan_subnet(subnet_cidr, profile)
             if subnet_obj:
                 network.subnets.append(subnet_obj)
 
-        # TODO: Implement recursive discovery of other subnets via traceroute
-
         return network
 
+    def _find_remote_subnets(self) -> Set[str]:
+        """
+        Uses traceroute to discover routers and infer remote subnets.
+        """
+        logging.info(f"Running {self._traceroute_cmd} to find remote subnets...")
+        remote_subnets = set()
+        try:
+            # Using a common public DNS server as the target
+            process = subprocess.run([self._traceroute_cmd, "8.8.8.8"], capture_output=True, text=True, timeout=60)
+            output = process.stdout
+            logging.debug(f"{self._traceroute_cmd} output:\n{output}")
+
+            # Find all IP addresses in the output
+            found_ips = self._IP_REGEX.findall(output)
+            for ip in found_ips:
+                if is_private_ip(ip):
+                    # Heuristic: assume a /24 subnet for any private IP found
+                    subnet_parts = ip.split('.')
+                    remote_subnet = f"{subnet_parts[0]}.{subnet_parts[1]}.{subnet_parts[2]}.0/24"
+                    if remote_subnet not in remote_subnets:
+                        logging.info(f"Discovered potential remote subnet from router {ip}: {remote_subnet}")
+                        remote_subnets.add(remote_subnet)
+        except FileNotFoundError:
+            logging.error(f"{self._traceroute_cmd} command not found.")
+        except subprocess.TimeoutExpired:
+            logging.warning(f"{self._traceroute_cmd} timed out. Could not discover remote subnets.")
+        except Exception:
+            logging.exception(f"An error occurred during {self._traceroute_cmd}.")
+        
+        return remote_subnets
+
     def _scan_subnet(self, subnet_cidr: str, profile: str) -> Subnet | None:
-        """
-        Scans a single subnet for hosts and their services based on the chosen profile.
-
-        Args:
-            subnet_cidr: The subnet to scan in CIDR notation.
-            profile: The scan profile ('fast' or 'full').
-
-        Returns:
-            A Subnet object populated with hosts and services, or None on error.
-        """
+        """Scans a single subnet for hosts and their services."""
+        # ... (rest of the method is unchanged)
         logging.info(f"Scanning subnet: {subnet_cidr} with '{profile}' profile...")
         subnet_obj = Subnet(cidr=subnet_cidr)
         
@@ -66,16 +97,15 @@ class DiscoveryService:
             scan_type = self._NMAP_SCAN_TYPE_FULL
             scan_args = self._NMAP_ARGS_FULL
         else:
-            # Adapt scan type based on user privileges
             if os.geteuid() == 0:
                 scan_type = self._NMAP_SCAN_TYPE_FAST_ROOT
             else:
                 scan_type = self._NMAP_SCAN_TYPE_FAST_USER
-                logging.info(f"Not running as root. Falling back to slower TCP Connect scan ({scan_type}).")
+                logging.info(f"Not running as root. Falling back to slower TCP Connect scan ({scan_type}) for {subnet_cidr}.")
             scan_args = self._NMAP_ARGS_FAST
 
         try:
-            logging.debug(f"Executing nmap with: scan_type='{scan_type}', args='{scan_args}'")
+            logging.debug(f"Executing nmap with: scan_type='{scan_type}', args='{scan_args}' on target '{subnet_cidr}'")
             results = self._nmap_tech.scan_command(scan_type=scan_type, target=subnet_cidr, args=scan_args)
 
             for ip, data in results.items():
@@ -93,9 +123,7 @@ class DiscoveryService:
             return None
 
     def _parse_host_data(self, ip: str, data: Dict[str, Any]) -> Host:
-        """
-        Parses the nmap result dictionary for a single host into a Host object.
-        """
+        # ... (method is unchanged)
         mac_address = data.get('macaddress', {}).get('addr') if data.get('macaddress') else None
         vendor = data.get('macaddress', {}).get('vendor') if data.get('macaddress') else None
         hostname = (data.get('hostname') or [{}])[0].get('name')
@@ -122,7 +150,7 @@ class DiscoveryService:
         
         return host
 
-    def _get_local_subnets(self) -> List[str]:
+    def _get_local_subnets(self) -> Set[str]:
         """
         Identifies the local subnets of the machine running the script.
         """
@@ -145,4 +173,4 @@ class DiscoveryService:
                 logging.debug(f"Could not process interface {interface}, likely no IPv4 address.")
                 continue
         logging.info(f"Found local subnets: {list(subnets)}")
-        return list(subnets)
+        return subnets
