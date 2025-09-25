@@ -1,5 +1,6 @@
 import logging
 import sys
+import ipaddress
 
 
 def setup_logging(level=logging.INFO):
@@ -19,3 +20,23 @@ def setup_logging(level=logging.INFO):
 
     root_logger.setLevel(level)
     logging.info("Logging configured.")
+
+
+def is_private_ip(ip_str: str) -> bool:
+    """
+    Checks if a given IP address string is in a private (RFC 1918) range.
+
+    Args:
+        ip_str: The IP address to check.
+
+    Returns:
+        True if the IP is private, False otherwise.
+    """
+    if not ip_str:
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(ip_str)
+        return ip_obj.is_private
+    except ValueError:
+        # If the string is not a valid IP address, it's not a private IP.
+        return False
